@@ -7,39 +7,34 @@ dotenv.config();
 
 const app = express();
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: "32kb" }));
 
-const client = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
+const client = process.env.OPENAI_API_KEY
+  ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
+  : null;
+
+app.get("/api/health", (_req, res) => {
+  res.json({ status: "ok", aiConfigured: Boolean(client) });
 });
 
 app.post("/api/chat", async (req, res) => {
+  const message = req.body?.message;
+  if (typeof message !== "string" || !message.trim() || message.length > 4000) {
+    return res.status(400).json({ reply: "Enter a message between 1 and 4000 characters." });
+  }
+  if (!client) {
+    return res.status(503).json({ reply: "The AI assistant is not configured." });
+  }
   try {
-    const { message } = req.body;
-
     const response = await client.responses.create({
       model: "gpt-4o-mini",
-      input: `
-You are an AI movie assistant inside a streaming platform UI.
-Help users:
-- recommend movies
-- suggest shows
-- explain ratings
-- find genres
-- give fun entertainment answers
-
-User message: ${message}
-      `,
+      instructions: "You are a movie assistant. Recommend movies and shows, explain ratings, and help users discover genres.",
+      input: message.trim(),
     });
-
-    res.json({
-      reply: response.output_text,
-    });
+    res.json({ reply: response.output_text || "No recommendation was returned. Please try again." });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({
-      reply: "Sorry, AI server error.",
-    });
+    console.error("AI request failed:", error.status ?? "unknown");
+    res.status(502).json({ reply: "The AI assistant is temporarily unavailable." });
   }
 });
 
